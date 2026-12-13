@@ -31,22 +31,16 @@ class Policy(StrictModel):
 
 
 class Page(StrictModel):
-    """Return a page sorted by ascending ID, starting at a zero-based offset."""
-
     offset: int = Field(default=0, ge=0, le=2**63 - 1)
     page_size: int = Field(default=10, ge=1, le=PAGE_CAP)
 
 
 class EmailChange(StrictModel):
-    """Preview a customer email change. Show the diff for approval before confirming."""
-
     customer_id: int = Field(gt=0, le=2**63 - 1)
     email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")
 
 
 class Confirmation(StrictModel):
-    """Apply a previously approved email change once, before expiry."""
-
     draft_id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
@@ -100,8 +94,30 @@ class DemoServer(FastMCP):
         self.drafts: dict[str, Draft] = {}
 
     async def list_tools(self):
+        descriptions = {
+            "list_customers": (
+                "Returns a page of customers in ascending ID order with names and email "
+                "addresses. Use it to find a customer ID or check an email address. "
+                "Do not use it to look up order totals."
+            ),
+            "list_orders": (
+                "Returns a page of orders in ascending ID order with customer IDs and "
+                "totals in cents. Use it to review purchases. Do not use it to look up "
+                "customer names or email addresses."
+            ),
+            "create_email_draft": (
+                "Returns a draft ID, time to expiry in seconds and a diff showing the old "
+                "and proposed customer email addresses. Use it to preview a change for "
+                "user approval. Do not use it to apply the change."
+            ),
+            "confirm_draft": (
+                "Applies a customer email draft and returns the customer ID and an update "
+                "summary. Call only after the user has approved the diff for this draft. "
+                "Do not use it to preview a change or retry a consumed draft."
+            ),
+        }
         return [
-            Tool(name=name, description=model.__doc__, inputSchema=model.model_json_schema())
+            Tool(name=name, description=descriptions[name], inputSchema=model.model_json_schema())
             for name, model in SCHEMAS.items()
         ]
 

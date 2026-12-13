@@ -94,6 +94,22 @@ def test_log(server):
         assert entries[1]["args"][key] == entries[2]["args"]["extra"][0][key] == expected
 
 
+def test_tool_descriptions(server):
+    resources = {
+        "list_customers": "customers",
+        "list_orders": "orders",
+        "create_email_draft": "email",
+        "confirm_draft": "draft",
+    }
+    tools = asyncio.run(server.list_tools())
+    descriptions = {tool.name: tool.description.strip().lower() for tool in tools}
+    assert descriptions.keys() == resources.keys()
+    assert len(set(descriptions.values())) == len(tools)
+    for name, resource in resources.items():
+        assert resource in descriptions[name].split(), name
+    assert "only after the user has approved the diff" in descriptions["confirm_draft"]
+
+
 def test_stdio(tmp_path):
     for name in ("server.py", "seed.py", "policy.toml"):
         shutil.copy(ROOT / name, tmp_path)
