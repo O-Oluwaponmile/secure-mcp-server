@@ -1,0 +1,7 @@
+draft_ttl_seconds = 300
+
+[tools]
+list_customers = true
+list_orders = true
+create_email_draft = false
+confirm_draft = false
