@@ -136,7 +136,7 @@ class DemoServer(FastMCP):
         try:
             params = SCHEMAS[name].model_validate(arguments)
         except ValidationError as exc:
-            issues = [{"field": e["loc"], "reason": e["msg"]}
+            issues = [{"field": list(e["loc"]), "reason": e["msg"]}
                       for e in exc.errors(include_input=False, include_url=False)]
             return error("invalid_arguments", "Correct the listed fields.", issues=issues)
 

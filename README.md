@@ -1,0 +1,77 @@
+# Customer demo MCP server
+
+An MCP client can browse fictional customers and orders in SQLite. With both write
+tools enabled, it can also preview a customer email change and apply it in a
+separate call. The server uses the official Python SDK's FastMCP over stdio.
+
+## How it works and threat model
+
+Assume one trusted local operator and a client that may send mistaken or
+unwanted calls. Anyone who controls the files or process can bypass these checks.
+
+1. **Tool policy.** The server reads `policy.toml` at startup. Only explicitly
+   enabled tools run. Both write tools ship disabled. The client can discover
+   disabled tools. All callers share the same permissions.
+2. **Argument checks.** Strict Pydantic models reject unknown fields, wrong
+   types and out-of-range values. Errors include a code and field guidance.
+   The email pattern checks basic shape. It cannot verify ownership or intent.
+3. **Bound SQL values.** Fixed statements use SQLite parameters for caller
+   values. Reads and previews open the database read-only. This keeps values
+   out of SQL syntax, but anyone allowed to read can see all rows.
+4. **Page limits.** Both lists sort by ID. Each call returns at most 50 rows
+   (default 10). Increase the zero-based offset to continue. Repeated calls
+   can still retrieve the full dataset.
+5. **Draft and confirmation.** A preview holds the old and proposed email in
+   memory for 300 seconds by default. Confirmation consumes the ID, even on
+   failure, and updates only if the stored email still matches the preview.
+   Restarting discards drafts. A model can make both calls itself. Require
+   approval in the client if human review matters. A person can still approve
+   a harmful change.
+6. **Call log.** The server appends one JSON line per handled call to
+   `audit.jsonl`, including refusals. It records UTC time, tool, arguments,
+   decision and result summary. Keys containing token, password, secret or
+   credential (any case) trigger SHA-256 hashing of their values, including
+   nested fields. Other values, including emails and draft IDs, remain visible.
+   Protect the log. Hashes can be guessed, local edits are possible and a
+   crash or disk failure can leave a committed update unlogged.
+
+## Run locally
+
+Use Python 3.11 or newer. From the project directory in PowerShell, run
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe seed.py
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+On macOS or Linux use `python3` and `.venv/bin/python`. Seeding creates
+`demo.sqlite3` next to the scripts and preserves existing rows. Tests use
+temporary copies, including a client that launches the server over stdio.
+
+In a local MCP client with stdio support, add a server with the following
+settings. Replace both paths with your absolute paths. The client starts the
+process and communicates over standard input and output.
+
+```json
+{
+  "mcpServers": {
+    "customer-demo": {
+      "command": "C:/portfolio/secure-mcp-server/.venv/Scripts/python.exe",
+      "args": ["C:/portfolio/secure-mcp-server/server.py"]
+    }
+  }
+}
+```
+
+Try `list_customers` or `list_orders` with `{"offset":0,"page_size":2}`.
+Order totals are in cents.
+
+To try a write, set both `create_email_draft` and `confirm_draft` to `true`
+in the policy and restart the server. Set `draft_ttl_seconds` between 1 and
+86400. Call `create_email_draft` with
+`{"customer_id":1,"email":"new@example.com"}`. Review the old and new values.
+If approved, call `confirm_draft` with the returned `draft_id` in the same
+server process. Check the result with `list_customers`. Restore both flags to
+`false` and restart to return to read-only use.
