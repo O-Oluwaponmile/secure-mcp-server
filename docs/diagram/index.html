@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure MCP server | Tool call flow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@500&amp;family=JetBrains+Mono:wght@500&amp;family=Unbounded:wght@700&amp;display=swap">
+<style>
+  body { margin:0; background:#0a0a0a; display:grid; place-items:center; height:100vh }
+  svg { width:100%; height:100%; display:block }
+  text { font:500 22px 'DM Sans',sans-serif; fill:#d4d4d4 }
+  .title,.head { font:700 25px 'Unbounded',sans-serif; fill:#fafafa; letter-spacing:-.7px }
+  .title { font-size:63px; letter-spacing:-2.5px }
+  .label,.mono { font:500 18px 'JetBrains Mono',monospace; fill:#bcbcbc }
+  .label { letter-spacing:1.5px; font-size:16px }
+  rect { fill:#141414; stroke:#484848; stroke-width:1.5; rx:15 }
+  .gate rect { stroke:#f0b48a }
+  .gate .head,.gate .label,.check { fill:#f0b48a }
+  .wire { fill:none; stroke:#bababa; stroke-width:2.2; marker-end:url(#arrow) }
+  .back { stroke-dasharray:7 7 }
+  .rule { stroke:#414141; stroke-width:1.5 }
+  .wide { display:inline } .tall { display:none }
+  @media(max-aspect-ratio:3/2) {
+    .wide { display:none } .tall { display:inline }
+    #header { transform:translateY(48px) }
+    #entry { transform:translateY(94px) }
+    #branch { transform:translateY(165px) }
+    #finish { transform:translateY(236px) }
+    #audit { transform:translateY(94px) }
+    #audit rect { height:702px }
+    #outcome { transform:translateY(142px) }
+    #fields { transform:translateY(71px) }
+  }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-labelledby="name desc">
+<title id="name">Secure MCP server</title>
+<desc id="desc">Policy and schema checks precede paginated reads or a draft and confirmation. Refusals return structured errors. The server logs both outcomes.</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path d="M1 1 9 5 1 9" fill="none" stroke="#bababa" stroke-width="1.5"/>
+  </marker>
+</defs>
+<g id="header">
+  <text class="title" x="72" y="110">Secure MCP server</text>
+  <text class="label" x="1528" y="71" text-anchor="end">TOOL CALL FLOW</text>
+  <text x="1528" y="109" text-anchor="end">Python  /  FastMCP  /  stdio</text>
+  <path class="rule" d="M72 151H1528"/>
+</g>
+<g id="entry">
+  <path class="wire back" d="M973 261V226Q973 212 959 212H232Q218 212 218 226V259"/>
+  <path class="back" d="M574 261V212" fill="none" stroke="#bababa" stroke-width="2"/>
+  <text class="mono" x="595" y="196" text-anchor="middle">refused  /  structured error to model</text>
+  <path class="wire" d="M365 334H422"/>
+  <path class="wire" d="M724 334H782"/>
+  <g transform="translate(72 261)">
+    <rect width="293" height="146"/>
+    <text class="label" x="25" y="35">STDIO</text>
+    <text class="head" x="25" y="78">MCP client</text>
+    <text x="25" y="116">Tool name + arguments</text>
+  </g>
+  <g class="gate" transform="translate(425 261)">
+    <rect width="299" height="146"/>
+    <text class="label" x="25" y="35">POLICY.TOML</text>
+    <text class="head" x="25" y="78">Policy check</text>
+    <text x="25" y="116">Enabled tools only</text>
+  </g>
+  <g class="gate" transform="translate(785 261)">
+    <rect width="376" height="146"/>
+    <text class="label" x="25" y="35">PYDANTIC</text>
+    <text class="head" x="25" y="78">Schema validation</text>
+    <text x="25" y="116">Fields, types and limits</text>
+  </g>
+</g>
+<g class="tall">
+  <path d="M973 501V572M321 803V874M892 803V874" stroke="#bababa" stroke-width="2.2"/>
+</g>
+<g id="branch">
+  <path class="wire" d="M973 407V435Q973 449 959 449H335Q321 449 321 463V489"/>
+  <path class="wire" d="M892 449V489"/>
+  <circle cx="892" cy="449" r="4.5" fill="#bababa"/>
+  <g class="gate" transform="translate(72 492)">
+    <rect width="498" height="146"/>
+    <text class="label" x="25" y="35">READ</text>
+    <text class="head" x="25" y="78">Capped page</text>
+    <text class="mono" x="25" y="116">list_customers  /  list_orders</text>
+  </g>
+  <g transform="translate(623 492)">
+    <rect width="538" height="146"/>
+    <text class="label" x="25" y="35">WRITE  /  CREATE_EMAIL_DRAFT</text>
+    <text class="head" x="25" y="78">Draft + diff</text>
+    <text x="25" y="116">Draft ID and email preview, held in memory</text>
+  </g>
+</g>
+<g id="finish">
+  <path class="wire" d="M321 638V672"/>
+  <path class="wire" d="M892 638V672"/>
+  <path class="wire" d="M623 748H573"/>
+  <g transform="translate(72 675)">
+    <rect width="498" height="146"/>
+    <text class="label" x="25" y="35">DEMO.SQLITE3</text>
+    <text class="head" x="25" y="78">SQLite</text>
+    <text x="25" y="116">Customers and orders</text>
+    <g transform="translate(392 52)" fill="none" stroke="#bcbcbc" stroke-width="2">
+      <ellipse cx="32" cy="0" rx="32" ry="10"/>
+      <path d="M0 0V47C0 61 64 61 64 47V0M0 23C0 37 64 37 64 23"/>
+    </g>
+  </g>
+  <g class="gate" transform="translate(623 675)">
+    <rect width="538" height="146"/>
+    <text class="label" x="25" y="35">CONFIRM_DRAFT</text>
+    <text class="head" x="25" y="78">Confirm email change</text>
+    <text x="25" y="116">Expiry  /  Single use  /  Stale email check</text>
+  </g>
+</g>
+<g id="audit">
+  <rect x="1215" y="261" width="313" height="560"/>
+  <text class="label" x="1242" y="296">AUDIT.JSONL</text>
+  <text class="head" x="1242" y="339">Audit log</text>
+  <text x="1242" y="377">Allowed and refused calls</text>
+  <g id="fields">
+    <path class="rule" d="M1242 415H1501"/>
+    <text class="mono" x="1242" y="460">timestamp</text>
+    <text class="mono" x="1242" y="500">tool</text>
+    <text class="mono" x="1242" y="540">args</text>
+    <text class="mono" x="1242" y="580">decision</text>
+    <text class="mono" x="1242" y="620">result</text>
+  </g>
+  <g id="outcome">
+    <path class="rule" d="M1242 660H1501"/>
+    <text class="label check" x="1242" y="707">SHA-256</text>
+    <text x="1242" y="748">Secret-like fields</text>
+    <text x="1242" y="779">hashed before logging</text>
+  </g>
+</g>
+</svg>
+<script>
+  const svg = document.querySelector('svg');
+  const portrait = matchMedia('(max-aspect-ratio:3/2)');
+  function fit() {
+    svg.setAttribute('viewBox', '0 0 1600 ' + (portrait.matches ? 1200 : 900));
+  }
+  portrait.addEventListener('change', fit);
+  fit();
+</script>
+</html>

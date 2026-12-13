@@ -10,8 +10,8 @@ Assume one trusted local operator and a client that may send mistaken or
 unwanted calls. Anyone who controls the files or process can bypass these checks.
 
 1. **Tool policy.** The server reads `policy.toml` at startup. Only explicitly
-   enabled tools run. Both write tools ship disabled. The client can discover
-   disabled tools. All callers share the same permissions.
+   enabled tools appear in discovery. Direct calls to disabled tools are refused.
+   Both write tools ship disabled. All callers share the same permissions.
 2. **Argument checks.** Strict Pydantic models reject unknown fields, wrong
    types and out-of-range values. Errors include a code and field guidance.
    The email pattern checks basic shape. It cannot verify ownership or intent.

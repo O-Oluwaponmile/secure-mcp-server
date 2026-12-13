@@ -44,6 +44,7 @@ def test_invalid(server):
 
 
 def test_missing_permission(server):
+    assert "list_orders" not in {tool.name for tool in asyncio.run(server.list_tools())}
     assert call(server, "list_orders")["error"]["code"] == "disabled"
 
 
@@ -95,6 +96,7 @@ def test_log(server):
 
 
 def test_tool_descriptions(server):
+    server.policy.tools["list_orders"] = True
     resources = {
         "list_customers": "customers",
         "list_orders": "orders",
@@ -120,9 +122,7 @@ def test_stdio(tmp_path):
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
             await client.initialize()
             tools = await client.list_tools()
-            assert {t.name for t in tools.tools} == {
-                "list_customers", "list_orders", "create_email_draft", "confirm_draft"
-            }
+            assert {t.name for t in tools.tools} == {"list_customers", "list_orders"}
             result = await client.call_tool("list_orders", {"page_size": 1})
             assert result.structuredContent["items"][0]["id"] == 101
             invalid = await client.call_tool("list_orders", {"offset": -1})

@@ -93,6 +93,9 @@ class DemoServer(FastMCP):
         self.clock = clock
         self.drafts: dict[str, Draft] = {}
 
+    def enabled(self, name: str) -> bool:
+        return name in SCHEMAS and self.policy.tools.get(name, False)
+
     async def list_tools(self):
         descriptions = {
             "list_customers": (
@@ -119,6 +122,7 @@ class DemoServer(FastMCP):
         return [
             Tool(name=name, description=descriptions[name], inputSchema=model.model_json_schema())
             for name, model in SCHEMAS.items()
+            if self.enabled(name)
         ]
 
     async def call_tool(self, name, arguments):
@@ -147,7 +151,7 @@ class DemoServer(FastMCP):
         )
 
     def dispatch(self, name, arguments):
-        if name not in SCHEMAS or not self.policy.tools.get(name, False):
+        if not self.enabled(name):
             return error("disabled", "This tool is not enabled by policy.")
         try:
             params = SCHEMAS[name].model_validate(arguments)
