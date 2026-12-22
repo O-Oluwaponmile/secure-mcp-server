@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from seed import DATABASE
@@ -31,28 +31,51 @@ class Policy(StrictModel):
 
 
 class Page(StrictModel):
-    offset: int = Field(default=0, ge=0, le=2**63 - 1)
-    page_size: int = Field(default=10, ge=1, le=PAGE_CAP)
+    offset: int = Field(default=0, ge=0, le=2**63 - 1, description=(
+        "Rows to skip, starting at 0. For the next page, add page_size to the last offset."))
+    page_size: int = Field(default=10, ge=1, le=PAGE_CAP, description=(
+        "Most rows to return. Fewer rows than this means the last page."))
+
+
+class OrderPage(Page):
+    customer_id: int | None = Field(default=None, gt=0, le=2**63 - 1, description=(
+        "Return only this customer's orders, using an ID from list_customers. "
+        "Leave out for all orders."))
 
 
 class EmailChange(StrictModel):
-    customer_id: int = Field(gt=0, le=2**63 - 1)
-    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")
+    customer_id: int = Field(gt=0, le=2**63 - 1, description="Customer ID from list_customers.")
+    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$", description=(
+        "The full new address, such as ada@example.com, without a display name."))
 
 
 class Confirmation(StrictModel):
-    draft_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    draft_id: str = Field(pattern=r"^[0-9a-f]{32}$", description=(
+        "The draft_id returned by create_email_draft. It works once and has a time limit."))
 
 
 READS = {
-    "list_customers": "SELECT id, name, email FROM customers ORDER BY id LIMIT ? OFFSET ?",
-    "list_orders": "SELECT id, customer_id, total_cents FROM orders ORDER BY id LIMIT ? OFFSET ?",
+    "list_customers": "SELECT id, name, email FROM customers "
+                      "ORDER BY id LIMIT :page_size OFFSET :offset",
+    "list_orders": "SELECT id, customer_id, total_cents FROM orders "
+                   "WHERE :customer_id IS NULL OR customer_id = :customer_id "
+                   "ORDER BY id LIMIT :page_size OFFSET :offset",
 }
 SCHEMAS = {
     "list_customers": Page,
-    "list_orders": Page,
+    "list_orders": OrderPage,
     "create_email_draft": EmailChange,
     "confirm_draft": Confirmation,
+}
+# Hints for clients deciding when to ask a person. The policy does the enforcing.
+READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+ANNOTATIONS = {
+    "list_customers": READ_ONLY,
+    "list_orders": READ_ONLY,
+    "create_email_draft": ToolAnnotations(
+        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    "confirm_draft": ToolAnnotations(
+        readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 }
 
 
@@ -105,8 +128,9 @@ class DemoServer(FastMCP):
             ),
             "list_orders": (
                 "Returns a page of orders in ascending ID order with customer IDs and "
-                "totals in cents. Use it to review purchases. Do not use it to look up "
-                "customer names or email addresses."
+                "totals in cents. Use it to review purchases, for everyone or for one "
+                "customer. An unknown customer ID returns no rows. Do not use it to look "
+                "up customer names or email addresses."
             ),
             "create_email_draft": (
                 "Returns a draft ID, time to expiry in seconds and a diff showing the old "
@@ -120,7 +144,8 @@ class DemoServer(FastMCP):
             ),
         }
         return [
-            Tool(name=name, description=descriptions[name], inputSchema=model.model_json_schema())
+            Tool(name=name, description=descriptions[name], annotations=ANNOTATIONS[name],
+                 inputSchema=model.model_json_schema())
             for name, model in SCHEMAS.items()
             if self.enabled(name)
         ]
@@ -128,29 +153,44 @@ class DemoServer(FastMCP):
     async def call_tool(self, name, arguments):
         # Handle raw arguments here so validation failures also reach the log.
         try:
-            with self.audit.open("a", encoding="utf-8") as log:
-                try:
-                    result = self.dispatch(name, arguments)
-                except sqlite3.Error:
-                    result = error("database_error", "Check the database and run seed.py if needed.")
-                failure = result.get("error")
-                entry = {
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "tool": name,
-                    "args": redact(arguments),
-                    "decision": "refused" if failure else "allowed",
-                    "result": failure["code"] if failure else result["summary"],
-                }
-                log.write(json.dumps(entry) + "\n")
+            log = self.audit.open("a", encoding="utf-8")
         except OSError:
-            result = error("audit_error", "Check log access and database state before retrying.")
+            result = error("audit_error", "Nothing ran. Fix access to the call log, then retry.")
+        else:
+            try:
+                with log:
+                    result = self.dispatch(name, arguments)
+                    log.write(json.dumps(self.log_entry(name, arguments, result)) + "\n")
+            except OSError:
+                result = error("unlogged", "The call ran but was not logged, so an email change "
+                               "may be saved. Do not retry. Check the email with list_customers "
+                               "and ask the operator to fix the call log.")
         return CallToolResult(
             isError="error" in result,
             structuredContent=result,
             content=[TextContent(type="text", text=json.dumps(result))],
         )
 
+    def log_entry(self, name, arguments, result):
+        failure = result.get("error")
+        decision = "refused" if failure else "allowed"
+        if failure and failure["code"] == "unconfirmed":
+            decision = "unknown"
+        return {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "tool": name,
+            "args": redact(arguments),
+            "decision": decision,
+            "result": failure["code"] if failure else result["summary"],
+        }
+
     def dispatch(self, name, arguments):
+        try:
+            return self.run_tool(name, arguments)
+        except sqlite3.Error:
+            return error("database_error", "Check the database and run seed.py if needed.")
+
+    def run_tool(self, name, arguments):
         if not self.enabled(name):
             return error("disabled", "This tool is not enabled by policy.")
         try:
@@ -166,7 +206,7 @@ class DemoServer(FastMCP):
         with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
             if isinstance(params, Page):
-                rows = db.execute(READS[name], (params.page_size, params.offset))
+                rows = db.execute(READS[name], params.model_dump())
                 items = [dict(row) for row in rows]
                 return {"items": items, "summary": f"Returned {len(items)} rows"}
 
@@ -194,16 +234,28 @@ class DemoServer(FastMCP):
         draft = self.drafts.pop(key, None)
         if draft is None:
             return error("unavailable", "Draft missing, expired or used. Create a new draft.")
-        with closing(sqlite3.connect(self.database.as_uri() + "?mode=rw", uri=True)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            if self.clock() >= draft.deadline:
-                return error("expired", "Draft expired. Create a new draft.")
-            updated = db.execute(
-                "UPDATE customers SET email = ? WHERE id = ? AND email = ?",
-                (draft.after, draft.customer_id, draft.before),
-            )
-            if updated.rowcount != 1:
-                return error("conflict", "Customer record changed. Review a fresh draft.")
+        committing = False
+        try:
+            # Closing without a commit rolls the update back.
+            with closing(sqlite3.connect(self.database.as_uri() + "?mode=rw", uri=True)) as db:
+                db.execute("BEGIN IMMEDIATE")
+                if self.clock() >= draft.deadline:
+                    return error("expired", "Draft expired. Create a new draft.")
+                updated = db.execute(
+                    "UPDATE customers SET email = ? WHERE id = ? AND email = ?",
+                    (draft.after, draft.customer_id, draft.before),
+                )
+                if updated.rowcount != 1:
+                    return error("conflict", "Customer record changed. Review a fresh draft.")
+                committing = True
+                db.commit()
+        except sqlite3.Error:
+            if committing:
+                return error("unconfirmed", "The email change may or may not be saved. Do not "
+                             "retry or create a new draft yet. Check the customer's email with "
+                             "list_customers and tell the user what it shows.")
+            return error("not_saved", "The email was not changed and this draft is used up. "
+                         "Ask the operator to check the database, then create a new draft.")
         return {"summary": "Updated one customer email", "customer_id": draft.customer_id}
 
 
