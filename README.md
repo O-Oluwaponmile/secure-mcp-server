@@ -39,8 +39,8 @@ unwanted calls. Anyone who controls the files or process can bypass these checks
    `audit.jsonl`, including refusals. It records UTC time, tool, arguments,
    decision and result summary. The decision is `allowed`, `refused`, or
    `unknown` when a commit fails. If the log cannot be opened, nothing runs. If
-   writing to it fails after a call, the error is `unlogged` and warns that an
-   update may be saved. Keys containing token, password, secret or
+   writing to it fails after a call, the error is `unlogged`. For
+   `confirm_draft` it warns that the update may be saved. Keys containing token, password, secret or
    credential (any case) trigger SHA-256 hashing of their values, including
    nested fields. Other values, including emails and draft IDs, remain visible.
    Protect the log. Hashes can be guessed, local edits are possible and a

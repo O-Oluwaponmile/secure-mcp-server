@@ -146,7 +146,7 @@ def test_log_write_fails_after_update(server):
             raise OSError("disk full")
 
         def open(self, *args, **kwargs):
-            return self
+            return FullDisk()
 
     key = call(server, "create_email_draft", **CHANGE)["draft_id"]
     server.audit = FullDisk()
@@ -154,6 +154,9 @@ def test_log_write_fails_after_update(server):
     assert result["error"]["code"] == "unlogged"
     assert "Do not retry" in result["error"]["message"]
     assert stored_email(server) == CHANGE["email"]
+    read = call(server, "list_customers")
+    assert read["error"]["code"] == "unlogged"
+    assert "No customer data changed" in read["error"]["message"]
 
 
 def test_log(server):

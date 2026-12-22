@@ -155,16 +155,23 @@ class DemoServer(FastMCP):
         try:
             log = self.audit.open("a", encoding="utf-8")
         except OSError:
-            result = error("audit_error", "Nothing ran. Fix access to the call log, then retry.")
+            result = error("audit_error", "Nothing ran. Ask the operator to fix the call "
+                           "log, then try again.")
         else:
             try:
                 with log:
                     result = self.dispatch(name, arguments)
                     log.write(json.dumps(self.log_entry(name, arguments, result)) + "\n")
             except OSError:
-                result = error("unlogged", "The call ran but was not logged, so an email change "
-                               "may be saved. Do not retry. Check the email with list_customers "
-                               "and ask the operator to fix the call log.")
+                # Every tool needs the log, so the operator has to fix it first.
+                if name == "confirm_draft":
+                    message = ("The call ran but was not logged, so the email change may be saved. "
+                               "Do not retry. Ask the operator to fix the call log, then check "
+                               "the email with list_customers.")
+                else:
+                    message = ("No customer data changed, but the call could not be logged. "
+                               "Ask the operator to fix the call log, then try again.")
+                result = error("unlogged", message)
         return CallToolResult(
             isError="error" in result,
             structuredContent=result,
